@@ -80,8 +80,8 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：発展2（2-1 まで。2-2 は未実施）
-- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。発展1では、Lambda から Google の Gemini API（`gemini-3.5-flash-lite`）を呼べるようにし、API キーを Secrets Manager に置いて Lambda が実行時に読む形でデプロイして、画面からの会話（履歴つきの 2 往復）をログで確かめたあと、Nova Lite に戻した。発展2（2-1）では、API Gateway が Lambda のエイリアス `live` を呼ぶ構成にし、モデルを Nova Micro に変えた Green（バージョン 2）に 10% だけ流して、事前に決めた基準で確かめてから全体を切り替え、Terraform での切り戻し（12.1 秒）と、AWS CLI での直接の切り戻し（1.6 秒）とそのあとのずれの解消まで行った。
+- どこまで進んだか：発展2
+- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。発展1では、Lambda から Google の Gemini API（`gemini-3.5-flash-lite`）を呼べるようにし、API キーを Secrets Manager に置いて Lambda が実行時に読む形でデプロイして、画面からの会話（履歴つきの 2 往復）をログで確かめたあと、Nova Lite に戻した。発展2（2-1）では、API Gateway が Lambda のエイリアス `live` を呼ぶ構成にし、モデルを Nova Micro に変えた Green（バージョン 2）に 10% だけ流して、事前に決めた基準で確かめてから全体を切り替え、Terraform での切り戻し（12.1 秒）と、AWS CLI での直接の切り戻し（1.6 秒）とそのあとのずれの解消まで行った。2-2 では、同じ流れ（Green＝`maxTokens` を 16 にした版のデプロイ → カナリアの確認 → 切り戻し）を VS Code の GitHub Copilot（エージェントモード）に行わせ、3 か所で報告を読み、plan とログの実物を自分で確かめてから承認した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
   - **動作**
     - 2026-12-04 06:04（UTC）に画面から 2 回質問し、どちらも回答が返った。
@@ -115,8 +115,8 @@
       20,000 × (2,000 × 0.06 + 500 × 0.24) ÷ 1,000,000 = 20,000 × 240 ÷ 1,000,000 = **$4.80／月**
     - 会話を続けるほど入力トークンが増えるので、実際は A と B の間か、それ以上になる。Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金は別にかかる。
 - AI ツールを使った箇所と、自分で確かめた範囲：
-  - AI（Claude Code）を使った箇所：講義資料の要約、plan・apply・curl・ログの出力が想定どおりかの確認、実装で変更する箇所（`maxTokens`）の提案と手順の案内、answer.md の下書き作成。発展1では、Gemini API を呼ぶコード（`invoke_gemini`）とシークレットを読む権限（`lambda.tf`）のパッチの作成、plan の読み方とエラーの切り分けの案内。
-  - 自分で確かめた範囲：基礎までに必要な演習の実行手順（コマンド）は、すべて自分で Codespaces のターミナルで実行し、結果を確かめた（ブランチの作成、AWS へのログイン、state の保存先の作成と画面のビルド、`terraform init` / `plan` / `apply`、画面からのログインと質問、`curl` による 401 の確認、Lambda のログの表示、commit と push）。実装でも、`index.py` の変更・plan・apply・ログの確認・元に戻す操作は、すべて自分でターミナルで実行し、plan の差分を読んでから apply した。発展1でも、curl での API の確認、シークレットの作成、パッチの適用、plan・apply・画面からの質問・ログの確認・元に戻す操作は、すべて自分で実行し、plan で権限の範囲（シークレット 1 件だけ）とキーの値が出ていないことを確かめてから apply した。
+  - AI（Claude Code）を使った箇所：講義資料の要約、plan・apply・curl・ログの出力が想定どおりかの確認、実装で変更する箇所（`maxTokens`）の提案と手順の案内、answer.md の下書き作成。発展1では、Gemini API を呼ぶコード（`invoke_gemini`）とシークレットを読む権限（`lambda.tf`）のパッチの作成、plan の読み方とエラーの切り分けの案内。発展2では、2-1 の手順の案内・判断の基準のたたき台・ログの集計コマンドの作成（Claude Code）と、2-2 の作業そのもの（GitHub Copilot のエージェントモード）。
+  - 自分で確かめた範囲：基礎までに必要な演習の実行手順（コマンド）は、すべて自分で Codespaces のターミナルで実行し、結果を確かめた（ブランチの作成、AWS へのログイン、state の保存先の作成と画面のビルド、`terraform init` / `plan` / `apply`、画面からのログインと質問、`curl` による 401 の確認、Lambda のログの表示、commit と push）。実装でも、`index.py` の変更・plan・apply・ログの確認・元に戻す操作は、すべて自分でターミナルで実行し、plan の差分を読んでから apply した。発展1でも、curl での API の確認、シークレットの作成、パッチの適用、plan・apply・画面からの質問・ログの確認・元に戻す操作は、すべて自分で実行し、plan で権限の範囲（シークレット 1 件だけ）とキーの値が出ていないことを確かめてから apply した。発展2の 2-1 は、すべて自分でターミナルで実行し、判断の基準は Green を出す前に自分で決めた。2-2 では、AI の報告だけでなく、`git diff`・`terraform show`・エイリアスの設定・ログの `stopReason` と回答の中身を自分のターミナルで確かめてから承認した。
 - 気づき・疑問：
   - **このまま（片付けずに）維持した場合、AWS の維持コストは月にいくらかかるのか？**
   - 今回の構成は CloudFront・API Gateway・Lambda・Bedrock・Cognito など、使った分だけ課金されるサービスが中心なので、誰も使わなければ費用はほとんどかからないと予想している。一方で、S3 の保存料金や CloudWatch Logs の保存料金のように、使わなくても少しずつかかるものもあるはずなので、実際にいくらになるのかを Cost Explorer などで確かめたい。
@@ -355,10 +355,58 @@ Plan: 0 to add, 1 to change, 0 to destroy.
   - 理由：CLI での変更は、緊急時に意図して行った判断である。ずれを残したままにすると、次に別の目的で `terraform apply` したときに、その判断が黙って取り消されてしまう。コードに書き戻せば、次の apply で戻ってしまう事故を防げ、変更の記録（tfvars の差分）も残る。逆に、CLI の変更が誤操作だった場合は、`terraform apply` で実物をコードに合わせるべきだと考える。
   - 学んだこと：CLI は速い（1.6 秒）が記録が残らず、Terraform は遅い（12.1 秒）が plan で変更内容を確かめられて state にも残る。緊急時は CLI で素早く戻し、落ち着いたらすぐコードに書き戻す、という 2 段構えにするのがよい。
 - 2-2 使った AI と、指示（貼り付け）：
+  - AI：VS Code（Codespaces）の GitHub Copilot、エージェントモード。コマンドの実行ごとに確認が出る設定（自動承認はオフ）で使った。AI が開くターミナルでも AWS に入れるよう、`~/.bashrc` に `AWS_PROFILE` を設定した。
+  - 開始時の状態：2-1 を終えたときのまま（エイリアス `live` はバージョン 2 ＝ Nova Micro、`stable_version = "2"`、`canary_weight = 0`、plan は差分なし）。
+  - Green の変更と基準は 2-1 と変えた：Green は `index.py` の `maxTokens` を 512 → 16（わざと回答が途中で切れる版）、基準には `stopReason` が `max_tokens` でないことを加えた。
+
+```text
+simplechat の Lambda を、エイリアス live の重み付けで Blue/Green に切り替える作業を手伝ってください。
+作業するディレクトリは simplechat/terraform です。手順は lectures/07/problem.md の「2-1」の手順 3〜5 と同じです（エイリアス化は済んでいます。今の Blue はバージョン 2 で、terraform.tfvars は stable_version = "2"、canary_weight = 0 です）。
+
+Green の変更：simplechat/lambda/index.py の maxTokens を 512 から 16 にする（model_id は変えない）
+判断の基準：Green のエラーが 0 件、応答時間（コールドスタートを除く）が Blue の 2 倍を超えない、回答が途中で切れない（ログの stopReason が max_tokens でない）。Green が 3 件未満なら、もう 30 回呼んでから判断する
+
+次のルールを必ず守ってください。
+- 次の 3 か所では作業を止めて報告し、私が「承認」と書くまで先に進まない
+  1. Green を出す terraform apply の前（plan の結果を報告する）
+  2. カナリアの確認のあと（バージョンごとの回数・エラー・応答時間・stopReason を表にし、切り替えか切り戻しかを、理由とともに提案する）
+  3. 切り替え（または切り戻し）の terraform apply の前
+- terraform apply には、私が承認した plan のファイルだけを渡す。-auto-approve は使わない
+- terraform destroy、terraform state のコマンド、force-unlock、AWS の設定の変更はしない
+- 変更してよいファイルは terraform.tfvars と simplechat/lambda/index.py だけ
+- アカウント ID・メールアドレス・トークンを報告に書かない
+- 分からないこと、想定と違うことがあれば、推測で進めずに止めて質問する
+```
+
 - 2-2 ① デプロイの報告と、自分の判断：
+  - 1 回目（やり直し前）：Copilot は `terraform state show` を実行し（失敗）、AWS CLI も認証情報が見つからず失敗したあと、「state がなく AWS の認証もない」と判断して、進め方を 3 つから選ばせた。私は「設定だけ canary 10% に進め、plan/apply は自分で行う」を選んだ。すると Copilot は、指示した Green の変更（`maxTokens` を 16）をせずに「既存の Green 設定（Nova Micro）を維持」して `canary_weight = 0.1` にだけ書き換え、plan をしないまま終わった。
+  - 自分の判断：承認しなかった。自分で plan すると、新しいバージョンができず、`lambda_alias.tf` の precondition（`canary_weight を 0 より大きくするときは、stable_version に最新より前のバージョンを指定してください`）で止まった（Nova Micro はすでに Blue＝バージョン 2 の設定なので、Blue と Green が同じになる）。tfvars を自分で `canary_weight = 0` に戻し、ルール違反（`terraform state`）と Green の取り違えを指摘して、`cd … && export AWS_PROFILE=…` の後でコマンドを実行するよう指示し直した。
+  - 2 回目：Copilot は謝ったうえで `maxTokens` を 16 に変え、tfvars を `stable_version = "2"`・`canary_weight = 0.1` にしたが、また plan を実行せずに止まった。`git diff` で変更が `maxTokens` の 1 か所だけであることを確かめてから、plan の実行を指示した。
+  - 3 回目の報告（要約）：`Plan: 0 to add, 2 to change, 0 to destroy.`。Lambda はソースのハッシュが変わり新しいバージョンができる、エイリアスは `routing_config` が加わりバージョン 2 を主に保って Green に 10%、削除・置き換えなし、実行先のアカウントは想定どおり（ID は書かない）。
+  - 自分の判断：自分で `terraform show` を見て、`source_code_hash` が `97za…` → `fxEa…` に変わること、`MODEL_ID` と `function_version` が変わらないこと、ほかのリソースが出ないことを確かめてから「承認」と書いた。なお、アカウントの確認は `aws sts get-caller-identity` ではなく、tfvars の `allowed_account_ids` のチェックを通ったことからの推測だった。
 - 2-2 ② カナリアの状況の報告と、自分の判断：
+  - Copilot の報告（要約）：apply のあと `live` を 30 回呼んだら Green は 0 件だったので、指示どおりもう 30 回呼んだ（計 60 回で Green 3 回）。
+
+    | バージョン | 役割 | 呼び出し数 | エラー | `stopReason` | コールドスタートを除く実行時間 |
+    |---|---|---:|---:|---|---:|
+    | 2 | Blue | 57 | 0 | `end_turn`: 57 | 平均 531.9 ms（56 回） |
+    | 3 | Green | 3 | 0 | `max_tokens`: 3 | 平均 358.3 ms（2 回） |
+
+    提案は**切り戻し**。「時間とエラーの基準は満たすが、Green の回答がすべてトークンの上限で終わっているため」。
+  - 自分の判断：自分のターミナルで、エイリアスが `main: "2"`・`canary: {"3": 0.1}` であること、ログで `[2]` が 57 件すべて `end_turn`、`[3]` が 3 件すべて `max_tokens`・出力 16 トークンであることを確かめた。Green の回答は `Hello! How can I assist you today? Whether you have a question, need` と文の途中で切れていた。報告と一致したので、切り戻しを承認した。
+  - 気づき：Green はエラーが 0 件で、応答も Blue より速かった。回数とエラーと応答時間だけを見ていたら「切り替え」と判断していたはずで、`stopReason` と回答の中身を基準に入れていたから見つけられた。
 - 2-2 ③ 切り替えの報告と、自分の判断：
+  - Copilot の報告（要約）：tfvars の `canary_weight` を 0 にし（`stable_version = "2"` のまま）、`Plan: 0 to add, 1 to change, 0 to destroy.`。変更は `aws_lambda_alias.live` だけで、バージョン 3 の重み 0.1 を消す。削除・置き換えなし。今回は指示どおり plan で止まった。
+  - 自分の判断：自分で `terraform show` を見て、`- routing_config { - "3" = 0.1 }` だけで `function_version` と Lambda 本体が変わらないことを確かめてから承認した。
+  - 適用後の報告：`Apply complete!`（1 change）、エイリアスは `FunctionVersion: 2`・`RoutingConfig: null`、`live` を 10 回呼んで 10 回ともバージョン 2。利用者に届くのは、回答が切れない Blue（バージョン 2）だけに戻った。
 - 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+  - **ルール違反**：禁止した `terraform state show` を実行した（読み取りだけで、失敗したが、確認なしに禁止したコマンドを選んだ）。
+  - **指示の取り違え**：Green の変更（`maxTokens` を 16）を無視して、すでに Blue の設定である Nova Micro を Green と思い込んだ。このまま進めていたら、Blue と Green が同じになる意味のないカナリアだった（Terraform の precondition が plan の段階で止めた）。
+  - **原因を確かめない結論**：AI のターミナルに `AWS_PROFILE` がなかっただけなのに、「state がない・認証がない」と結論し、作業を人に返した。
+  - **指示した作業をしない**：「plan を実行して報告して止まる」と 2 回指示したのに、2 回とも plan をせずに止まった（最初に選んだ「plan/apply は自分で行う」を引きずったと思われる）。
+  - **指示にない方法**：手順 4 の `aws logs tail` ではなく、CloudWatch Logs Insights（`aws logs start-query`）を何度も使った。読み取りだけで料金もごくわずかだが、手順にない方法だった。壊れたフィルター（`'??'`）のコマンドも実行して失敗していた。
+  - **よかった点**：やり直したあとは、①〜③で止まって報告し、承認した plan のファイルだけを `-auto-approve` なしで適用した。アカウント ID は一度も報告に書かなかった。②では基準どおり Green が 3 件になるまで呼び出しを足し、`stopReason` まで確かめて、正しく「切り戻し」を提案した。
+  - **2-1 との違い**：2-1 では、自分で手順を進めたので、状態（今の Blue が何か）を取り違えることはなかった。2-2 では、AI が今の状態を読み違え、ルールを破り、指示した作業を飛ばしたので、人は「報告を読んで承認する」だけでは足りず、`git diff`・`terraform show`・`aws lambda get-alias`・ログを毎回自分で確かめる必要があった。AI の報告そのもの（②の表など）は正確で、まとめる速さは AI のほうが上だったが、実行の手間が減った分、確かめる手間が増えた。AI に任せるときは、承認の前に「実物を見る」手順を人の側で決めておくことが大事だと分かった。
 
 ## 片付け
 
