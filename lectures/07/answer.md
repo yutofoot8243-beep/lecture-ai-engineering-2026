@@ -80,8 +80,8 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎
-- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。
+- どこまで進んだか：実装
+- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
   - **動作**
     - 2026-12-04 06:04（UTC）に画面から 2 回質問し、どちらも回答が返った。
@@ -115,8 +115,8 @@
       20,000 × (2,000 × 0.06 + 500 × 0.24) ÷ 1,000,000 = 20,000 × 240 ÷ 1,000,000 = **$4.80／月**
     - 会話を続けるほど入力トークンが増えるので、実際は A と B の間か、それ以上になる。Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金は別にかかる。
 - AI ツールを使った箇所と、自分で確かめた範囲：
-  - AI（Claude Code）を使った箇所：講義資料の要約、plan・apply・curl・ログの出力が想定どおりかの確認、answer.md の下書き作成。
-  - 自分で確かめた範囲：基礎までに必要な演習の実行手順（コマンド）は、すべて自分で Codespaces のターミナルで実行し、結果を確かめた（ブランチの作成、AWS へのログイン、state の保存先の作成と画面のビルド、`terraform init` / `plan` / `apply`、画面からのログインと質問、`curl` による 401 の確認、Lambda のログの表示、commit と push）。
+  - AI（Claude Code）を使った箇所：講義資料の要約、plan・apply・curl・ログの出力が想定どおりかの確認、実装で変更する箇所（`maxTokens`）の提案と手順の案内、answer.md の下書き作成。
+  - 自分で確かめた範囲：基礎までに必要な演習の実行手順（コマンド）は、すべて自分で Codespaces のターミナルで実行し、結果を確かめた（ブランチの作成、AWS へのログイン、state の保存先の作成と画面のビルド、`terraform init` / `plan` / `apply`、画面からのログインと質問、`curl` による 401 の確認、Lambda のログの表示、commit と push）。実装でも、`index.py` の変更・plan・apply・ログの確認・元に戻す操作は、すべて自分でターミナルで実行し、plan の差分を読んでから apply した。
 - 気づき・疑問：
   - **このまま（片付けずに）維持した場合、AWS の維持コストは月にいくらかかるのか？**
   - 今回の構成は CloudFront・API Gateway・Lambda・Bedrock・Cognito など、使った分だけ課金されるサービスが中心なので、誰も使わなければ費用はほとんどかからないと予想している。一方で、S3 の保存料金や CloudWatch Logs の保存料金のように、使わなくても少しずつかかるものもあるはずなので、実際にいくらになるのかを Cost Explorer などで確かめたい。
@@ -127,9 +127,66 @@
 <!-- 実装まで進んだら書きます。 -->
 
 - 変更したところと理由：
+  - `simplechat/lambda/index.py` の `inferenceConfig` の `maxTokens` を `512` → `50` に変更した（1 か所だけ）。
+  - 理由：回答の長さの上限を下げると、回答が途中で切れる・出力トークンが減るなど、前後の違いをログではっきり確かめられるため。モデルは指定の Nova Lite のまま変えていない（演習のルールで、指定以外のモデルは使わないため）。
+
+```diff
+-                "maxTokens": 512,
++                "maxTokens": 50,
+```
+
 - plan の差分（最後の行と、変わるリソース）：
+  - 最後の行：`Plan: 0 to add, 1 to change, 0 to destroy.`
+  - 変わるリソース：`aws_lambda_function.chat` だけ（update in-place）。変わる値はコードの指紋 `source_code_hash` と、それに伴う `last_modified` だけで、削除・置換はなかった。
+
+```text
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+      ~ last_modified                  = "2026-12-04T05:52:11.580+0000" -> (known after apply)
+      ~ source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM=" -> "lEGtF7LWQqlahH8u/J2Q87zkJUu4TY3Mee44ieCVL+k="
+        tags                           = {}
+        # (30 unchanged attributes hidden)
+
+        # (4 unchanged blocks hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+  - apply の最後の行：`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`
 - 変更の前後の結果（同じ質問での違い）：
+  - 質問：「クラウドとは何ですか？」
+
+    | | 変更前（maxTokens 512） | 変更後（maxTokens 50） |
+    |---|---|---|
+    | 時刻（UTC） | 07:09:33 | 07:29:14 |
+    | stopReason | `end_turn`（最後まで書き切った） | `max_tokens`（上限で打ち切り） |
+    | 入力 / 出力トークン | 143 / 237 | 8 / 50 |
+    | 回答 | 3 つの例（コンピューティング・ストレージ・アプリケーション）とまとめまで書いた | 「…クラウドコンピューティングとも呼ばれ、ユーザー」と文の途中で切れた |
+    | 実行時間 | 3818 ms（初回起動 320 ms を含む） | 2544 ms（初回起動 278 ms を含む） |
+
+  - 出力トークンはちょうど上限の 50 で止まり、`stopReason` が `max_tokens` になった。`maxTokens` は「料金と待ち時間の上限」として効く一方、小さすぎると回答が途中で切れて使い物にならない。
+  - 入力トークンが 143 → 8 と違うのは、変更前は演習のときの会話の続きとして（履歴つきで）送り、変更後は新しい会話で送ったため。`maxTokens` の影響ではない。
+
+```text
+2026-12-04T07:29:14.609000+00:00 2026/12/04/[$LATEST]70ed284874a442df8a8bfb8080038894 Using model: us.amazon.nova-lite-v1:0
+2026-12-04T07:29:15.430000+00:00 2026/12/04/[$LATEST]70ed284874a442df8a8bfb8080038894 Bedrock response: {"output": {"message": {"content": [{"text": "クラウドとは、インターネットを通じて、リモートにあるサーバーやストレージ、ソフトウェア、サービスなどのリソースを利用できるようにする技術やシステムのことを指します。クラウドコンピューティングとも呼ばれ、ユーザー"}], "role": "assistant"}}, "stopReason": "max_tokens", "usage": {"inputTokens": 8, "outputTokens": 50, "totalTokens": 58, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-04T07:29:15.450000+00:00 2026/12/04/[$LATEST]70ed284874a442df8a8bfb8080038894 REPORT RequestId: 23eeb2f1-4687-49dc-b915-a0530cbf6d08    Duration: 2544.03 ms    Billed Duration: 2823 ms        Memory Size: 128 MB     Max Memory Used: 90 MB  Init Duration: 278.01 ms
+```
+
 - 戻し方と、戻した結果：
+  - 戻し方：`git restore ../lambda/index.py` で `index.py` を元に戻し、`git diff` で差分がないことを確認した。そのあと `terraform plan -out=day7.tfplan` で、`source_code_hash` が `lEGt…` → `97za…`（演習のときの値）に戻る `Plan: 0 to add, 1 to change, 0 to destroy.` であることを確かめてから `terraform apply day7.tfplan` した。
+  - apply の最後の行：`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`
+  - 戻した結果：同じ質問（新しい会話）で、`stopReason` が `end_turn` に戻り、回答が最後まで返った（入力 8 / 出力 354 トークン、3829.90 ms）。
+
+```text
+2026-12-04T07:33:16.202000+00:00 2026/12/04/[$LATEST]3cfb47c8935247f4b63ed86961c89905 Using model: us.amazon.nova-lite-v1:0
+2026-12-04T07:33:18.367000+00:00 2026/12/04/[$LATEST]3cfb47c8935247f4b63ed86961c89905 Bedrock response: （回答本文は省略） "stopReason": "end_turn", "usage": {"inputTokens": 8, "outputTokens": 354, "totalTokens": 362, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-04T07:33:18.383000+00:00 2026/12/04/[$LATEST]3cfb47c8935247f4b63ed86961c89905 REPORT RequestId: ec7cc948-a41b-4ba2-87a2-3471949753fd    Duration: 3829.90 ms    Billed Duration: 4144 ms        Memory Size: 128 MB     Max Memory Used: 90 MB  Init Duration: 313.50 ms
+```
+
+  - 気づき：同じ質問・同じ設定（512）でも、変更前は 237 トークン、戻した後は 354 トークンと、回答の長さと内容が毎回違った（`temperature: 0.7` で生成にばらつきがあるため）。前後比較では、1 回の結果だけで判断せず、`stopReason` のように設定の影響がはっきり出る値で比べるのがよいと分かった。
 
 ### 発展1 の記録
 
