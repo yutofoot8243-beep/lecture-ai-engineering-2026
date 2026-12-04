@@ -80,8 +80,8 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：実装
-- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。
+- どこまで進んだか：発展1
+- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。発展1では、Lambda から Google の Gemini API（`gemini-3.5-flash-lite`）を呼べるようにし、API キーを Secrets Manager に置いて Lambda が実行時に読む形でデプロイして、画面からの会話（履歴つきの 2 往復）をログで確かめたあと、Nova Lite に戻した。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
   - **動作**
     - 2026-12-04 06:04（UTC）に画面から 2 回質問し、どちらも回答が返った。
@@ -115,8 +115,8 @@
       20,000 × (2,000 × 0.06 + 500 × 0.24) ÷ 1,000,000 = 20,000 × 240 ÷ 1,000,000 = **$4.80／月**
     - 会話を続けるほど入力トークンが増えるので、実際は A と B の間か、それ以上になる。Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金は別にかかる。
 - AI ツールを使った箇所と、自分で確かめた範囲：
-  - AI（Claude Code）を使った箇所：講義資料の要約、plan・apply・curl・ログの出力が想定どおりかの確認、実装で変更する箇所（`maxTokens`）の提案と手順の案内、answer.md の下書き作成。
-  - 自分で確かめた範囲：基礎までに必要な演習の実行手順（コマンド）は、すべて自分で Codespaces のターミナルで実行し、結果を確かめた（ブランチの作成、AWS へのログイン、state の保存先の作成と画面のビルド、`terraform init` / `plan` / `apply`、画面からのログインと質問、`curl` による 401 の確認、Lambda のログの表示、commit と push）。実装でも、`index.py` の変更・plan・apply・ログの確認・元に戻す操作は、すべて自分でターミナルで実行し、plan の差分を読んでから apply した。
+  - AI（Claude Code）を使った箇所：講義資料の要約、plan・apply・curl・ログの出力が想定どおりかの確認、実装で変更する箇所（`maxTokens`）の提案と手順の案内、answer.md の下書き作成。発展1では、Gemini API を呼ぶコード（`invoke_gemini`）とシークレットを読む権限（`lambda.tf`）のパッチの作成、plan の読み方とエラーの切り分けの案内。
+  - 自分で確かめた範囲：基礎までに必要な演習の実行手順（コマンド）は、すべて自分で Codespaces のターミナルで実行し、結果を確かめた（ブランチの作成、AWS へのログイン、state の保存先の作成と画面のビルド、`terraform init` / `plan` / `apply`、画面からのログインと質問、`curl` による 401 の確認、Lambda のログの表示、commit と push）。実装でも、`index.py` の変更・plan・apply・ログの確認・元に戻す操作は、すべて自分でターミナルで実行し、plan の差分を読んでから apply した。発展1でも、curl での API の確認、シークレットの作成、パッチの適用、plan・apply・画面からの質問・ログの確認・元に戻す操作は、すべて自分で実行し、plan で権限の範囲（シークレット 1 件だけ）とキーの値が出ていないことを確かめてから apply した。
 - 気づき・疑問：
   - **このまま（片付けずに）維持した場合、AWS の維持コストは月にいくらかかるのか？**
   - 今回の構成は CloudFront・API Gateway・Lambda・Bedrock・Cognito など、使った分だけ課金されるサービスが中心なので、誰も使わなければ費用はほとんどかからないと予想している。一方で、S3 の保存料金や CloudWatch Logs の保存料金のように、使わなくても少しずつかかるものもあるはずなので、実際にいくらになるのかを Cost Explorer などで確かめたい。
@@ -193,11 +193,98 @@ Plan: 0 to add, 1 to change, 0 to destroy.
 <!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
 
 - 接続先と、使ったモデル：
+  - 接続先：Google の Gemini API（`https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`）
+  - モデル：`gemini-3.5-flash-lite`
+  - 切り替え方：`terraform.tfvars` の `model_id` を `gemini-3.5-flash-lite` にすると、Lambda の環境変数 `MODEL_ID` が変わる。`index.py` では `MODEL_ID` が `gemini` で始まるときだけ Gemini API を呼び、それ以外は今までどおり Bedrock（Nova Lite）を呼ぶ。画面（フロントエンド）と API Gateway は変えていない。
 - API の仕様（認証・リクエストとレスポンスの形）：
+  - 認証：HTTP ヘッダー `x-goog-api-key` に API キーを入れる（AWS の IAM 署名ではない）。
+  - リクエスト：`{"contents": [{"role": "user" | "model", "parts": [{"text": "..."}]}], "generationConfig": {"maxOutputTokens": 512, "temperature": 0.7, "topP": 0.9}}`
+    - Bedrock（Nova）との違い：会話の役割が `assistant` ではなく `model`、本文が `content` ではなく `parts`、生成設定が `inferenceConfig.maxTokens` ではなく `generationConfig.maxOutputTokens`。画面とやり取りする会話履歴は `user` / `assistant` のままにして、Gemini に送るときだけ `assistant` → `model` に変換した。
+  - レスポンス：回答は `candidates[0].content.parts[].text`、終わり方は `candidates[0].finishReason`（`STOP` / `MAX_TOKENS` など）、トークン数は `usageMetadata`（`promptTokenCount` / `candidatesTokenCount`）。
+  - Lambda に組み込む前に、Codespaces から `curl` で同じ質問を送り、`finishReason: STOP`・出力 528 トークンで返ることを確かめた。
 - API キーの渡し方：
+  - Google AI Studio で作ったキーを、Codespaces のシークレット（環境変数 `GEMINI_API_KEY`）から AWS Secrets Manager に登録した：`aws secretsmanager create-secret --name simplechat/gemini-api-key --secret-string "$GEMINI_API_KEY"`
+  - Terraform では、シークレットを `data "aws_secretsmanager_secret"` で**名前から探して ARN だけ**を使う。キーの値は Terraform の変数・state・コード・Git・Lambda の環境変数のどこにも入れていない（plan にも ARN しか出ないことを確認した）。
+  - Lambda には、環境変数でシークレットの ARN（`GEMINI_SECRET_ARN`）だけを渡し、実行時に `secretsmanager:GetSecretValue` で値を読む。読んだキーは、その Lambda の実行環境が続く間は使い回す。
+  - 権限は、新しい `aws_iam_role_policy.chat_lambda_gemini` で、このシークレット 1 件に対する `GetSecretValue` だけを許可した（`Resource` を `*` にしない）。
 - 観測した失敗と、その原因・修正の根拠：
+  - 失敗：Gemini 版の最初の `terraform plan` が `Error: Invalid value for variable … allowed_emails が例のまま（@example.com）です` で止まった（apply 前なので、AWS には何も変更が入っていない）。
+  - 原因：ターミナルに、以前の出力（ログ）を誤って貼り付けてしまい、その中にあった `cp terraform.tfvars.example terraform.tfvars` の行が実行されて、`terraform.tfvars` が例の状態に戻っていた。同じとき、ログの `> vite build` などの行から空のファイル（`vite` など）も作られていた。
+  - 修正と根拠：エラーが `variables.tf` の入力チェック（validation）によるもので、行番号が `terraform.tfvars line 15` を指していたので、Gemini のコードではなく tfvars が原因と判断した。`sed` で `allowed_account_ids`・`allowed_emails`・`model_id` を書き直し、`grep` で 3 行を確認してから plan し直したところ、予想どおり `Plan: 1 to add, 1 to change, 0 to destroy.` になった。空のファイルは `ls -la` でサイズ 0 を確かめてから消し、`git status` で変更が `index.py` と `lambda.tf` の 2 つだけであることを確認した。
+  - 気をつけた点：curl では出力が 528 トークンあったので、アプリの上限（`maxOutputTokens: 512`）では `MAX_TOKENS` で切れる可能性を考え、ログの `finishReason` を確認した。今回は 2 回とも `STOP`（最後まで書き切った）だった。
+- plan の差分（Gemini に切り替えるとき）：
+
+```text
+  # aws_iam_role_policy.chat_lambda_gemini will be created
+  + resource "aws_iam_role_policy" "chat_lambda_gemini" {
+      + id          = (known after apply)
+      + name        = "gemini-secret-read"
+      + name_prefix = (known after apply)
+      + policy      = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = "secretsmanager:GetSecretValue"
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:secretsmanager:us-east-1:<ACCOUNT_ID>:secret:simplechat/gemini-api-key-xHA2lN"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + role        = "simplechat-chat-lambda-role"
+    }
+
+  # aws_lambda_function.chat will be updated in-place
+  ~ resource "aws_lambda_function" "chat" {
+        id                             = "simplechat-chat"
+      ~ last_modified                  = "2026-12-04T07:32:32.000+0000" -> (known after apply)
+      ~ source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM=" -> "hSle+zBVcWOdJoKchadDJvMo6yDO7wfFlqSaorzRcWc="
+        tags                           = {}
+        # (30 unchanged attributes hidden)
+
+      ~ environment {
+          ~ variables = {
+              + "GEMINI_SECRET_ARN"       = "arn:aws:secretsmanager:us-east-1:<ACCOUNT_ID>:secret:simplechat/gemini-api-key-xHA2lN"
+              ~ "MODEL_ID"                = "us.amazon.nova-lite-v1:0" -> "gemini-3.5-flash-lite"
+                # (1 unchanged element hidden)
+            }
+        }
+
+        # (3 unchanged blocks hidden)
+    }
+
+Plan: 1 to add, 1 to change, 0 to destroy.
+```
+
+  - apply の最後の行：`Apply complete! Resources: 1 added, 1 changed, 0 destroyed.`
 - 動作の結果（Lambda のログなど）：
+  - 画面から「クラウドとは何ですか？」を送り、続けて「3行で要約して」を送った。どちらも画面に回答が返り、ログに `Gemini API error` や `Error:` は出なかった。
+
+    | | 1 回目「クラウドとは何ですか？」 | 2 回目「3行で要約して」 |
+    |---|---|---|
+    | finishReason | `STOP` | `STOP` |
+    | 入力 / 出力トークン | 6 / 444 | **458** / 49 |
+    | 実行時間 | 4567 ms（初回起動 331 ms を含む） | 979 ms（初回起動なし） |
+
+  - 2 回目の入力 458 トークンは、1 回目の質問（6）＋ 1 回目の回答（444）＋ 今回の質問の合計にあたる。前の回答が `model` の役割で Gemini に渡り、会話の続きとして扱われたことが分かる。
+  - 2 回目は同じ実行環境（ログの `[$LATEST]04b1…` が同じ）が使い回され、初回起動もシークレットの読み直しもなかった。ただし回答が 49 トークンと短いことも、速さの大きな理由である。
+
+```text
+2026-12-04T08:01:47.323000+00:00 2026/12/04/[$LATEST]04b1eecc1cfa406688024bc58074edef Using model: gemini-3.5-flash-lite
+2026-12-04T08:01:50.134000+00:00 2026/12/04/[$LATEST]04b1eecc1cfa406688024bc58074edef Gemini response: （回答本文は省略） "finishReason": "STOP", "index": 0}], "usageMetadata": {"promptTokenCount": 6, "candidatesTokenCount": 444, "totalTokenCount": 450, …}, "modelVersion": "gemini-3.5-flash-lite", …}
+2026-12-04T08:01:50.143000+00:00 2026/12/04/[$LATEST]04b1eecc1cfa406688024bc58074edef REPORT RequestId: 5ffff417-7736-4a0f-9ea4-f0c7cc1c6943    Duration: 4567.11 ms    Billed Duration: 4899 ms        Memory Size: 128 MB     Max Memory Used: 92 MB  Init Duration: 331.22 ms
+2026-12-04T08:07:05.803000+00:00 2026/12/04/[$LATEST]04b1eecc1cfa406688024bc58074edef Using model: gemini-3.5-flash-lite
+2026-12-04T08:07:06.754000+00:00 2026/12/04/[$LATEST]04b1eecc1cfa406688024bc58074edef REPORT RequestId: 26c17380-3545-4c1f-94fd-d3541761df45    Duration: 979.31 ms     Billed Duration: 980 ms Memory Size: 128 MB     Max Memory Used: 92 MB
+（2 回目の Gemini response から抜き出し） "finishReason": "STOP" / "usageMetadata": {"promptTokenCount": 458, "candidatesTokenCount": 49, "totalTokenCount": 507, …}
+```
+
 - 元に戻した結果（発展2 に進む場合。plan の最後の行と、ログの `Using model:`）：
+  - 戻し方：`git restore simplechat/lambda/index.py simplechat/terraform/lambda.tf` でコードを戻し（`git status --short` が空）、`terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` に戻して plan した。
+  - plan：`aws_iam_role_policy.chat_lambda_gemini` の削除、Lambda の `source_code_hash` が `hSle…` → `97za…`（演習のときの値）、環境変数 `GEMINI_SECRET_ARN` の削除と `MODEL_ID` の Nova Lite への変更。最後の行は `Plan: 0 to add, 1 to change, 1 to destroy.`
+  - apply の最後の行：`Apply complete! Resources: 0 added, 1 changed, 1 destroyed.`
+  - ログ：`2026-12-04T08:11:14.785000+00:00 … Using model: us.amazon.nova-lite-v1:0`（画面から質問し、回答が返った。4440.74 ms）
+  - シークレット `simplechat/gemini-api-key` は Terraform の管理外なので残っている（月 $0.40）。片付けのときに `aws secretsmanager delete-secret --secret-id simplechat/gemini-api-key --force-delete-without-recovery` で消す。
 
 ### 発展2 の記録
 
