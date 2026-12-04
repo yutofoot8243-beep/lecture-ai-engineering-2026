@@ -80,8 +80,8 @@
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：発展1
-- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。発展1では、Lambda から Google の Gemini API（`gemini-3.5-flash-lite`）を呼べるようにし、API キーを Secrets Manager に置いて Lambda が実行時に読む形でデプロイして、画面からの会話（履歴つきの 2 往復）をログで確かめたあと、Nova Lite に戻した。
+- どこまで進んだか：発展2（2-1 まで。2-2 は未実施）
+- やったこと：STEP 1〜5 で初回デプロイ（plan → apply）を行い、公開 URL からログインして質問・回答を確認した。ログインなしの API 呼び出しが 401 になること、Lambda のログでモデル名・トークン数・実行時間を確認し、ログの usage から推論の月額を試算した。実装では、Lambda の生成設定 `maxTokens` を 512 → 50 に変えて再デプロイし、同じ質問で前後の回答を比べてから、元の 512 に戻した。発展1では、Lambda から Google の Gemini API（`gemini-3.5-flash-lite`）を呼べるようにし、API キーを Secrets Manager に置いて Lambda が実行時に読む形でデプロイして、画面からの会話（履歴つきの 2 往復）をログで確かめたあと、Nova Lite に戻した。発展2（2-1）では、API Gateway が Lambda のエイリアス `live` を呼ぶ構成にし、モデルを Nova Micro に変えた Green（バージョン 2）に 10% だけ流して、事前に決めた基準で確かめてから全体を切り替え、Terraform での切り戻し（12.1 秒）と、AWS CLI での直接の切り戻し（1.6 秒）とそのあとのずれの解消まで行った。
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
   - **動作**
     - 2026-12-04 06:04（UTC）に画面から 2 回質問し、どちらも回答が返った。
@@ -291,12 +291,69 @@ Plan: 1 to add, 1 to change, 0 to destroy.
 <!-- 発展2 まで進んだら書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます。plan は STEP 3 の手順 5 のコマンドの結果から貼ります）。 -->
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
+  - 次のすべてを満たせば切り替え、1 つでも満たさなければ切り戻す（`canary_weight = 0` にして Blue だけに戻す）。
+
+    | 項目 | 基準 |
+    |---|---|
+    | エラー | Green の呼び出しで、エラー（`FunctionError`、ログの `Error:` の行）が 0 件 |
+    | 応答時間 | Green の `Duration` の平均が、Blue の平均の 2 倍以内（コールドスタート＝`Init Duration` がある行は除く） |
+    | 回答の中身 | Green の回答が質問に沿っていて、途中で切れていない（`stopReason` が `end_turn`） |
+    | 件数が少ないとき | 30 回呼んで Green が 3 件未満なら、もう 30 回呼んでから判断する |
+
 - 2-1 Green の変更：
+  - `terraform.tfvars` の `model_id` を `us.amazon.nova-lite-v1:0` → `us.amazon.nova-micro-v1:0` に変えた（1 か所だけ。コードは変えていない）。Blue はバージョン 1（Nova Lite）、Green はバージョン 2（Nova Micro）。
+  - エイリアス化のために、`lambda.tf` に `publish = true`、`lambda_alias.tf`（新規）にエイリアス `live`、`variables.tf` に `stable_version`・`canary_weight`、`outputs.tf` に `chat_lambda_latest_version` を加え、`api_gateway.tf` の呼び出し先（`uri`）と許可（`qualifier`）をエイリアスに変えた。これらは提出物には含めず、answer.md だけを commit している。
 - 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
+
+    | 段階 | plan の最後の行 | 変わったもの |
+    |---|---|---|
+    | エイリアス化 | `Plan: 3 to add, 3 to change, 2 to destroy.` | エイリアスの作成、Lambda の `publish` を `false → true`、API Gateway の呼び出し先・ステージの変更、許可（`qualifier = "live"`）とデプロイの置き換え。適用後の最初のバージョンは `1` |
+    | カナリア | `Plan: 0 to add, 2 to change, 0 to destroy.` | Lambda の `MODEL_ID` を Nova Micro に（バージョン 2 ができる）、エイリアスに `routing_config`（バージョン 2 に 0.1）を追加 |
+    | 切り替え | `Plan: 0 to add, 1 to change, 0 to destroy.` | エイリアスの `function_version` が `"1" -> "2"`、`routing_config` が消える |
+    | 切り戻し | `Plan: 0 to add, 1 to change, 0 to destroy.` | エイリアスの `function_version` が `"2" -> "1"` だけ（Lambda 本体は変わらない） |
+
+  - エイリアス化の apply の直後は、API Gateway から Lambda を呼ぶ許可の置き換えが反映されるまで待ってから、画面で回答が返ることを確かめた。
 - 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
+  - エイリアス `live` を `aws lambda invoke` で 30 回呼んだ結果（`ExecutedVersion`）：バージョン 1 が 26 回（87%）、バージョン 2 が 4 回（13%）。どちらも `FunctionError` はなし。設定した 10% とおおよそ合っており、Green が 3 件以上あったので追加の呼び出しはしなかった。
+  - ログ（ログストリーム名の `[1]`・`[2]` でバージョンを見分けた）：
+
+    | | Blue（v1・`Using model: us.amazon.nova-lite-v1:0`） | Green（v2・`Using model: us.amazon.nova-micro-v1:0`） |
+    |---|---|---|
+    | エラー | 0 | 0 |
+    | 応答時間（コールドスタートを除く平均） | 約 1,140 ms | 約 545 ms（コールドスタート 1 回を除く 3 回） |
+    | `stopReason` | すべて `end_turn` | すべて `end_turn` |
+    | 出力トークン（`Hello` への回答） | 主に 50〜52（画面から送った長い質問の 1 件は 325） | 31〜32 |
+
+  - Green の回答の例：`Hello! How can I assist you today? Whether you have questions, need information, or just want to chat, I'm here to help.`（挨拶に挨拶で返していて、質問に沿っている）
+  - Blue の平均が大きいのは、画面から送った長い回答（325 トークン）が含まれるため。`Hello` だけで比べても、Blue は約 400〜860 ms、Green は約 410 ms で、Green が遅いことはなかった。
+  - 注意：バージョンごとの集計に使った awk が `Billed Duration:` の `Duration:` も拾っていて、件数が 2 倍に表示された。平均は Duration とほぼ同じ値の Billed Duration を合わせたものなので、判断に影響するずれはないことを、生のログ（`REPORT` の行）と見比べて確かめた。
 - 2-1 切り替えたか、切り戻したか、その理由：
+  - **切り替えた。** 事前に決めた 4 つの基準（件数 3 件以上・エラー 0 件・応答時間が 2 倍以内・`end_turn` で質問に沿った回答）をすべて満たしたため。
+  - `stable_version = "2"`、`canary_weight = 0` にして apply し（`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`）、エイリアスが `FunctionVersion: 2`・`RoutingConfig: null` になったこと、10 回呼んで `10 2 None`（すべてバージョン 2、エラーなし）になったことを確かめた。
+  - 気づき：Green（Nova Micro）の回答は Blue より短かった（31〜32 トークン対 50 前後）。今回の基準には「回答の詳しさ」を入れていなかったので、基準を満たしても、利用者にとって良い変更かどうかまでは判断できていない。モデルを変える変更では、回答の質を見る基準（同じ質問セットでの比較など）も先に決めておくべきだった。
 - 2-1 切り戻しにかかった時間：
+  - その後、「切り替えたあとに問題が見つかった」想定で、`stable_version = "1"` に戻して plan（`function_version "2" -> "1"` だけ）を確かめてから apply した。
+  - `time terraform apply day7.tfplan` の `real` が **12.1 秒**（エイリアスの変更そのものは `Modifications complete after 1s`。残りは state のロック・状態の読み直し・state の保存）。
+  - 適用後、10 回呼んで `10 1 None`、ログに `[1] … Using model: us.amazon.nova-lite-v1:0` が出たことを確かめた。`terraform.tfvars` の `model_id` は Nova Micro のままだが、バージョン 1 には作ったときの設定（Nova Lite）が固定されているので、作り直さずに戻せた。
 - 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
+  - 緊急時を想定して、`aws lambda update-alias --function-name simplechat-chat --name live --function-version 2` でエイリアスを直接変えた。`real` は **1.6 秒**で、Terraform（12.1 秒）より大幅に速い。
+  - そのあとの `terraform plan` で、実物とコードのずれが出た：
+
+```text
+  # aws_lambda_alias.live will be updated in-place
+  ~ resource "aws_lambda_alias" "live" {
+      ~ function_version = "2" -> "1"
+        id               = "arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:simplechat-chat:live"
+        name             = "live"
+        # (5 unchanged attributes hidden)
+    }
+
+Plan: 0 to add, 1 to change, 0 to destroy.
+```
+
+  - **コードを実物に合わせた**（`terraform.tfvars` を `stable_version = "2"` に書き換え、`terraform plan` で差分なしを確認。エイリアスは `FunctionVersion: 2`・`RoutingConfig: null`）。
+  - 理由：CLI での変更は、緊急時に意図して行った判断である。ずれを残したままにすると、次に別の目的で `terraform apply` したときに、その判断が黙って取り消されてしまう。コードに書き戻せば、次の apply で戻ってしまう事故を防げ、変更の記録（tfvars の差分）も残る。逆に、CLI の変更が誤操作だった場合は、`terraform apply` で実物をコードに合わせるべきだと考える。
+  - 学んだこと：CLI は速い（1.6 秒）が記録が残らず、Terraform は遅い（12.1 秒）が plan で変更内容を確かめられて state にも残る。緊急時は CLI で素早く戻し、落ち着いたらすぐコードに書き戻す、という 2 段構えにするのがよい。
 - 2-2 使った AI と、指示（貼り付け）：
 - 2-2 ① デプロイの報告と、自分の判断：
 - 2-2 ② カナリアの状況の報告と、自分の判断：
