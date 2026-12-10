@@ -42,3 +42,25 @@
     - CODEOWNERS で `.github/workflows/`・`app/gate.py`・`data/eval/`（退行ケース・ゲートの設定・ベースライン）・`.github/CODEOWNERS` 自身の持ち主を決め、保護の設定で「Code Owners のレビューを必須」にする。
     - pull_request のワークフローは PR 側の gate.yml で走るので、PR の中で gate.yml を書き換えれば段階1 を飛ばして ✓ にできてしまう。だから、ワークフローの定義そのものを CODEOWNERS で守ることが特に大事。
   - 疑問：個人の fork では持ち主が自分 1 人なので、「変更した人と承認する人を分ける」ことが実際にはできない。チームでないと、この保護は形だけになるのではないか。
+
+## AI ツールの利用
+
+この回の演習・宿題では、Claude Code（Anthropic のコーディングエージェント）を使った。分担は次のとおり。
+
+- 自分で行ったこと
+  - Codespaces での演習 STEP 1〜3 の実行（ゲートの実行、出典の指示の削除と pytest、`git restore` と再実行）。
+  - Actions の Repository secrets への `GEMINI_API_KEY` の登録（キーの値は Claude Code に渡していない）。
+  - Codespaces での `git pull` と、取り込めたことの確認。
+- Claude Code に任せたこと
+  - 講義資料・演習資料・宿題の PDF を読み、発展の進め方を整理した。
+  - 自分が貼り付けた Codespaces のログを読み、STEP 1〜3 が資料どおりに動いているかを確認した。
+  - `gh` コマンド（GitHub API）で、次の操作を行った。
+    - `.github/workflows/gate.yml` の追加。
+    - `lec08-gate-test` ブランチでの出典の指示の削除と、PR #11 の作成。
+    - 元に戻すコミットの push。`git revert` ではなく、API で `app/agent.py` を元の中身に戻すコミット（bf2ed91）を作った。中身は revert と同じ。
+    - PR #11 のクローズ。
+    - PR #10 の作成とマージ（マージは自分が指示した）。
+  - Actions のログ（run 48475310638・48475492276）から段階0・段階1の表示を取り出した。
+  - この answer.md の演習欄・宿題欄の文章を、ログをもとに下書きしてコミットした。
+- 注意
+  - 演習欄の「原因」は、ターミナルと Actions のログから分かる事実だけで書いている。MLflow の画面（run の比較・トレース）の確認は、自分で行う。
